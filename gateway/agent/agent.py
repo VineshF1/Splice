@@ -40,12 +40,20 @@ class ToolCall:
 
 @dataclass(frozen=True, slots=True)
 class AgentRun:
-    """Everything one agent run produced."""
+    """Everything one agent run produced.
+
+    ``simulated_cost_usd``, ``latency_ms`` and ``fallback_steps`` are summed from
+    the gateway's own response fields, so a report can be rebuilt from a stored
+    trace without touching the database or the provider.
+    """
 
     final_answer: str
     tool_calls: list[ToolCall]
     steps: int
     request_ids: list[str]
+    simulated_cost_usd: float = 0.0
+    latency_ms: float = 0.0
+    fallback_steps: int = 0
 
 
 class AgentError(RuntimeError):
@@ -116,11 +124,18 @@ class GatewayAgent:
         steps = 0
         answer = ""
         last_text = ""
+        total_cost = 0.0
+        total_latency = 0.0
+        fallback_steps = 0
 
         while steps < self.max_steps:
             steps += 1
             body = await self._chat(messages)
             request_ids.append(str(body.get("request_id", "")))
+            total_cost += float(body.get("simulated_cost_usd", 0.0) or 0.0)
+            total_latency += float(body.get("latency_ms", 0.0) or 0.0)
+            if body.get("fallback_used"):
+                fallback_steps += 1
             last_text = str(body.get("answer", ""))
             action = parse_action(last_text)
 
@@ -154,6 +169,9 @@ class GatewayAgent:
             tool_calls=tool_calls,
             steps=steps,
             request_ids=request_ids,
+            simulated_cost_usd=total_cost,
+            latency_ms=total_latency,
+            fallback_steps=fallback_steps,
         )
 
     async def _chat(self, messages: list[dict[str, str]]) -> dict[str, Any]:

@@ -47,7 +47,11 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    """Successful answer plus the accounting for it."""
+    """Successful answer plus the accounting for it.
+
+    ``retries`` and ``fallback_used`` are extras beyond the required fields; the
+    eval harness uses them so a report can be built from stored traces alone.
+    """
 
     answer: str
     request_id: str
@@ -57,6 +61,8 @@ class ChatResponse(BaseModel):
     latency_ms: float
     simulated_cost_usd: float
     cache_hit: bool
+    retries: int = 0
+    fallback_used: bool = False
 
 
 class StatsResponse(BaseModel):
@@ -393,6 +399,8 @@ def create_app(
             latency_ms=round(latency_ms, 3),
             simulated_cost_usd=round(simulated_cost, 8),
             cache_hit=False,
+            retries=result.retries,
+            fallback_used=result.fallback_used,
         )
 
     @app.get("/v1/stats", response_model=StatsResponse)

@@ -19,3 +19,7 @@ __pycache__/
 
 # Agent notes (local only)
 .hermes/
+
+# Exam raw traces (regenerate with evals/run_exam.py)
+gateway/evals/runs/
+
