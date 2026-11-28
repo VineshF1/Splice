@@ -27,21 +27,25 @@ three scorers judge each run: right answer, right tools, within the step budget.
 
 ## What went wrong, and what fixed it
 
-- **Provider failures killed requests.** Retry classification, jittered backoff,
-  `Retry-After`, a fallback model, and a client-side rate limiter.
-- **Cost accounting silently broke.** The provider echoes an internal model alias,
-  so pricing that echo made every strong call look free. Cost now keys on the model
-  we actually routed to.
-- **A crash could re-spend credits on an exam.** Each raw trace is saved to disk
-  before scoring, and `--resume` continues without repeating requests.
-- **The strong model scored lower than the cheap one.** The exam showed why: eight
-  failures were correct answers given from memory without calling the required
-  tool, and two put two tool calls in one message. That is a known limit, not a
-  bug we hid — the exam measures tool discipline, and the README says so.
-- **The cheap model loops on facts it cannot find and does arithmetic in its head.**
-  Also a known limit; the same scorer catches it, and the step budget stops the loop.
-- **Keyword routing is a shortcut.** It can send a short but hard prompt to the
-  cheap model. Replacing it with a classifier is the obvious next step.
+Imagine a support bot built on this gateway. "What is the capital of France?" goes
+to the cheap model. "Debug this Python function, step by step" goes to the strong
+one. If NVIDIA times out, the gateway retries and then falls back. If someone asks
+the exact same question twice, the second answer comes from the cache. Every call
+lands in `request_logs` with its simulated cost.
+
+The problems we hit, in plain terms:
+
+- **Provider hiccups** — retries, a fallback model, and a rate limiter.
+- **Wrong cost** — NVIDIA replied with an internal alias, so we price the model
+  we asked for, not the name it echoed back.
+- **Wasted exam requests** — traces are saved before scoring, so a crash resumes
+  instead of calling the provider again.
+- **The strong model answered from memory** instead of using the required tool.
+  The exam caught it; we left it as a known limit rather than hiding the result.
+- **The cheap model repeated itself** when it could not find a fact. The step
+  budget stops the loop and the tool scorer marks it.
+- **Keyword routing is a shortcut** — a short but hard question may still go to
+  the cheap model. A classifier is the obvious next step.
 
 ## Setup and run
 
@@ -73,32 +77,32 @@ python -m uvicorn app.main:app --port 8000
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     app[Client app] -->|POST /v1/chat| gateway
 
     subgraph gateway[Gateway]
         direction TB
-        pol[policy: X-Policy or DEFAULT_POLICY]
-        rt[router.route]
-        cache[(cache: sha256 model+messages+max_tokens)]
-        rel[retry / backoff / fallback / token bucket]
-        prov[ProviderClient]
-        log[(request_logs)]
+        pol[policy: X-Policy or DEFAULT_POLICY]:::choice --> rt[router.route]:::choice
+        rt --> cache[(cache: key = hash of model + messages + max_tokens)]:::store
+        cache -->|miss| rel[retry / backoff / fallback / token bucket]:::core
+        rel -->|attempt| prov[ProviderClient]:::core
+        prov --> log[(request_logs)]:::store
     end
 
-    pol --> rt
-    rt --> cache
-    cache -->|miss| rel
-    rel -->|attempt| prov
-    prov -->|chat completions| nvidia[NVIDIA Build]
-    prov --> log
-    log --> stats[GET /v1/stats]
+    prov -->|chat completions| nvidia[NVIDIA Build]:::outside
+    log --> stats[GET /v1/stats]:::outside
 
-    agent[Agent: max 6 steps] -->|POST /v1/chat| gateway
-    agent --> tools[calculator / lookup]
-    exam[run_exam.py] --> agent
-    exam --> raw[(raw traces on disk)]
-    raw --> report[report.py: table + PNG]
+    agent[Agent: max 6 steps]:::agent -->|POST /v1/chat| gateway
+    agent --> tools[calculator / lookup]:::agent
+    exam[run_exam.py]:::agent --> agent
+    exam --> raw[(raw traces on disk)]:::store
+    raw --> report[report.py: table + PNG]:::agent
+
+    classDef choice fill:#fff3cd,stroke:#b8860b,color:#4a3b00
+    classDef store fill:#d1ecf1,stroke:#0c5460,color:#0c5460
+    classDef core fill:#d4edda,stroke:#155724,color:#155724
+    classDef outside fill:#f8d7da,stroke:#721c24,color:#721c24
+    classDef agent fill:#e2d9f3,stroke:#4b2c83,color:#4b2c83
 ```
 
 ## Results
