@@ -33,7 +33,7 @@ class Harness:
             return list(result.scalars().all())
 
 
-MakeHarness = Callable[[list[Completion | Exception]], Any]
+MakeHarness = Callable[..., Any]
 
 
 @pytest.fixture
@@ -45,6 +45,9 @@ def settings(tmp_path) -> Settings:
         strong_model="strong-test",
         fallback_model="fallback-test",
         database_url=f"sqlite+aiosqlite:///{db_path}",
+        # Tests opt into the cache explicitly and never wait on real backoff.
+        cache_enabled=False,
+        retry_base_delay_s=0.0,
     )
 
 
@@ -53,9 +56,12 @@ async def make_harness(settings: Settings) -> AsyncIterator[MakeHarness]:
     """Yield a factory that starts an app with a scripted mock provider."""
 
     @asynccontextmanager
-    async def _make(script: list[Completion | Exception]) -> AsyncIterator[Harness]:
+    async def _make(
+        script: list[Completion | Exception],
+        active_settings: Settings | None = None,
+    ) -> AsyncIterator[Harness]:
         provider = MockProviderClient(script=script)
-        app = create_app(settings=settings, provider=provider)
+        app = create_app(settings=active_settings or settings, provider=provider)
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://gateway") as client:

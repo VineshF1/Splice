@@ -8,15 +8,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
 from . import cost
+from .cache import InMemoryCache, ResponseCache, make_cache_key
 from .config import Settings, load_settings
 from .db import Database
 from .models import RequestLog
 from .providers import Completion, NvidiaProviderClient, ProviderClient, ProviderError
+from .reliability import ProviderExhausted, ReliableProvider, Sleeper, TokenBucket
 
 STATUS_SUCCESS = "success"
 STATUS_ERROR = "error"
@@ -25,6 +27,8 @@ STATUS_ERROR = "error"
 POLICY_TAG_NONE = "none"
 ROUTE_CLIENT_OVERRIDE = "client_override"
 ROUTE_DEFAULT_CHEAP = "default_cheap"
+
+_TRUTHY = {"1", "true", "yes", "on"}
 
 
 class Message(BaseModel):
@@ -72,8 +76,8 @@ def _prompt_text(messages: list[Message]) -> str:
     return "\n".join(message.content for message in messages)
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
+def _is_truthy(value: str | None) -> bool:
+    return value is not None and value.strip().lower() in _TRUTHY
 
 
 def _new_log(
@@ -84,7 +88,7 @@ def _new_log(
     latency_ms: float,
 ) -> RequestLog:
     return RequestLog(
-        timestamp=_now(),
+        timestamp=datetime.now(UTC),
         request_id=request_id,
         model=model,
         route_reason=route_reason,
@@ -103,14 +107,30 @@ def _new_log(
     )
 
 
+async def _write_log(database: Database, log: RequestLog) -> None:
+    async with database.session() as session:
+        session.add(log)
+        await session.commit()
+
+
 def create_app(
     settings: Settings | None = None,
     provider: ProviderClient | None = None,
+    *,
+    cache: ResponseCache | None = None,
+    sleep: Sleeper | None = None,
 ) -> FastAPI:
     """Build the app. Tests pass a Settings and a MockProviderClient."""
     active_settings = settings or load_settings()
     database = Database(active_settings.database_url)
     provider_client: ProviderClient = provider or NvidiaProviderClient(active_settings)
+    response_cache: ResponseCache = cache if cache is not None else InMemoryCache()
+    reliable = ReliableProvider(
+        provider_client,
+        active_settings,
+        limiter=TokenBucket(active_settings.rate_limit_rpm),
+        sleep=sleep,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -125,13 +145,18 @@ def create_app(
     app.state.settings = active_settings
     app.state.db = database
     app.state.provider = provider_client
+    app.state.cache = response_cache
+    app.state.reliable = reliable
 
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
     @app.post("/v1/chat", response_model=ChatResponse)
-    async def chat(request: ChatRequest) -> ChatResponse:
+    async def chat(
+        request: ChatRequest,
+        x_bypass_cache: str | None = Header(default=None, alias="X-Bypass-Cache"),
+    ) -> ChatResponse:
         request_id = uuid.uuid4().hex
         started = time.perf_counter()
 
@@ -147,9 +172,7 @@ def create_app(
                 latency_ms=round(latency_ms, 3),
             )
             log.error_type = "config_error"
-            async with database.session() as session:
-                session.add(log)
-                await session.commit()
+            await _write_log(database, log)
             raise HTTPException(
                 status_code=503,
                 detail={
@@ -160,13 +183,72 @@ def create_app(
             )
 
         messages = [message.model_dump() for message in request.messages]
+        prompt_text = _prompt_text(request.messages)
+        cache_key = make_cache_key(model, messages, request.max_tokens)
+        use_cache = active_settings.cache_enabled and not _is_truthy(x_bypass_cache)
+
+        if use_cache:
+            cached = await response_cache.get(cache_key)
+            if cached is not None:
+                latency_ms = (time.perf_counter() - started) * 1000
+                prompt_tokens, completion_tokens, token_source = cost.resolve_usage(
+                    cached.prompt_tokens,
+                    cached.completion_tokens,
+                    prompt_text,
+                    cached.text,
+                )
+                log = _new_log(
+                    request_id=request_id,
+                    model=cached.model,
+                    route_reason=route_reason,
+                    latency_ms=round(latency_ms, 3),
+                )
+                log.prompt_tokens = prompt_tokens
+                log.completion_tokens = completion_tokens
+                log.token_source = token_source
+                log.simulated_cost_usd = 0.0
+                log.status = STATUS_SUCCESS
+                log.cache_hit = True
+                await _write_log(database, log)
+                return ChatResponse(
+                    answer=cached.text,
+                    request_id=request_id,
+                    model_used=cached.model,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    latency_ms=round(latency_ms, 3),
+                    simulated_cost_usd=0.0,
+                    cache_hit=True,
+                )
 
         try:
-            completion: Completion = await provider_client.chat(
+            result = await reliable.chat(
                 model=model,
                 messages=messages,
                 max_tokens=request.max_tokens,
             )
+        except ProviderExhausted as exc:
+            latency_ms = (time.perf_counter() - started) * 1000
+            log = _new_log(
+                request_id=request_id,
+                model=model,
+                route_reason=route_reason,
+                latency_ms=round(latency_ms, 3),
+            )
+            log.error_type = exc.error_type
+            log.retries = exc.retries
+            log.fallback_used = exc.fallback_used
+            await _write_log(database, log)
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "request_id": request_id,
+                    "error_type": exc.error_type,
+                    "message": str(exc),
+                    "retries": exc.retries,
+                    "fallback_used": exc.fallback_used,
+                },
+            ) from exc
         except ProviderError as exc:
             latency_ms = (time.perf_counter() - started) * 1000
             log = _new_log(
@@ -176,9 +258,7 @@ def create_app(
                 latency_ms=round(latency_ms, 3),
             )
             log.error_type = exc.error_type
-            async with database.session() as session:
-                session.add(log)
-                await session.commit()
+            await _write_log(database, log)
             raise HTTPException(
                 status_code=502,
                 detail={
@@ -196,9 +276,7 @@ def create_app(
                 latency_ms=round(latency_ms, 3),
             )
             log.error_type = "internal_error"
-            async with database.session() as session:
-                session.add(log)
-                await session.commit()
+            await _write_log(database, log)
             raise HTTPException(
                 status_code=500,
                 detail={
@@ -208,16 +286,20 @@ def create_app(
                 },
             ) from exc
 
+        completion: Completion = result.completion
         latency_ms = (time.perf_counter() - started) * 1000
         prompt_tokens, completion_tokens, token_source = cost.resolve_usage(
             completion.prompt_tokens,
             completion.completion_tokens,
-            _prompt_text(request.messages),
+            prompt_text,
             completion.text,
         )
         simulated_cost = cost.simulated_cost_usd(
             prompt_tokens, completion_tokens, cost.price_for(completion.model)
         )
+
+        if use_cache:
+            await response_cache.set(cache_key, completion, active_settings.cache_ttl_s)
 
         log = _new_log(
             request_id=request_id,
@@ -230,9 +312,9 @@ def create_app(
         log.token_source = token_source
         log.simulated_cost_usd = simulated_cost
         log.status = STATUS_SUCCESS
-        async with database.session() as session:
-            session.add(log)
-            await session.commit()
+        log.retries = result.retries
+        log.fallback_used = result.fallback_used
+        await _write_log(database, log)
 
         return ChatResponse(
             answer=completion.text,

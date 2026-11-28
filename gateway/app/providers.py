@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
 
 import httpx
@@ -35,7 +37,7 @@ class Completion:
 
 
 class ProviderError(Exception):
-    """A provider call failed. ``retryable`` drives Phase 2's retry policy."""
+    """A provider call failed. ``retryable`` drives the retry policy."""
 
     def __init__(
         self,
@@ -44,11 +46,13 @@ class ProviderError(Exception):
         *,
         status_code: int | None = None,
         retryable: bool = False,
+        retry_after: float | None = None,
     ) -> None:
         super().__init__(message)
         self.error_type = error_type
         self.status_code = status_code
         self.retryable = retryable
+        self.retry_after = retry_after
 
 
 def classify_status(status_code: int) -> tuple[str, bool]:
@@ -62,6 +66,23 @@ def classify_status(status_code: int) -> tuple[str, bool]:
     if 500 <= status_code <= 599:
         return SERVER_ERROR, True
     return CLIENT_ERROR, False
+
+
+def parse_retry_after(value: str | None) -> float | None:
+    """Parse a Retry-After header (seconds or HTTP date) into seconds."""
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value.strip()))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
 class ProviderClient(Protocol):
@@ -134,6 +155,7 @@ class NvidiaProviderClient:
                 f"provider returned HTTP {response.status_code}: {response.text[:500]}",
                 status_code=response.status_code,
                 retryable=retryable,
+                retry_after=parse_retry_after(response.headers.get("Retry-After")),
             )
 
         try:

@@ -112,9 +112,11 @@ async def test_usage_missing_falls_back_to_estimate(make_harness) -> None:
         assert rows[0].token_source == "estimated"
 
 
-async def test_error_call_is_logged(make_harness) -> None:
+async def test_error_call_is_logged(make_harness, settings) -> None:
+    # One attempt, no fallback: the failure itself is what this test is about.
+    single_attempt = settings.model_copy(update={"max_attempts": 1, "fallback_model": ""})
     error = ProviderError(SERVER_ERROR, "provider exploded", status_code=500, retryable=True)
-    async with make_harness([error]) as harness:
+    async with make_harness([error], single_attempt) as harness:
         response = await harness.client.post("/v1/chat", json=CHAT_BODY)
         assert response.status_code == 502
         detail = response.json()["detail"]

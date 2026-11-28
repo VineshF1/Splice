@@ -42,6 +42,16 @@ class Settings(BaseModel):
     request_timeout_s: float = Field(default=60.0, gt=0)
     database_url: str = "sqlite+aiosqlite:///./data/gateway.db"
 
+    # Reliability (Phase 2)
+    max_attempts: int = Field(default=3, ge=1)
+    retry_base_delay_s: float = Field(default=0.5, ge=0)
+    retry_max_delay_s: float = Field(default=8.0, ge=0)
+    retry_after_cap_s: float = Field(default=30.0, ge=0)
+
+    # Cache (Phase 2)
+    cache_enabled: bool = True
+    cache_ttl_s: float = Field(default=3600.0, ge=0)
+
 
 # Fill the numbers yourself. Replace each placeholder key with the exact model
 # id printed by `python list_models.py`, then set the two USD-per-1M-token
@@ -65,6 +75,12 @@ _ENV_KEYS: Final[dict[str, str]] = {
     "rate_limit_rpm": "RATE_LIMIT_RPM",
     "request_timeout_s": "REQUEST_TIMEOUT_S",
     "database_url": "DATABASE_URL",
+    "max_attempts": "MAX_ATTEMPTS",
+    "retry_base_delay_s": "RETRY_BASE_DELAY_S",
+    "retry_max_delay_s": "RETRY_MAX_DELAY_S",
+    "retry_after_cap_s": "RETRY_AFTER_CAP_S",
+    "cache_enabled": "CACHE_ENABLED",
+    "cache_ttl_s": "CACHE_TTL_S",
 }
 
 

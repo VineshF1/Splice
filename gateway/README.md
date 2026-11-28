@@ -15,7 +15,7 @@ Provider: NVIDIA Build (OpenAI-compatible chat completions, `stream=false`).
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1 | Gateway: `/v1/chat`, `/v1/stats`, `/health`, request logging | done |
-| 2 | Reliability: retry/backoff, fallback, rate limiter, cache | not started |
+| 2 | Reliability: retry/backoff, fallback, rate limiter, cache | done |
 | 3 | Router: policies and `route()` rules | not started |
 | 4 | Agent + evals | not started |
 | 5 | Prove and ship: exam runs, report, Docker, CI, AWS notes | not started |
@@ -68,6 +68,23 @@ Returns `answer`, `request_id`, `model_used`, `prompt_tokens`,
 
 Every request writes exactly one row to `request_logs` — including failures,
 which return `502` with `{"detail": {"request_id", "error_type", "message"}}`.
+
+## Reliability (Phase 2)
+
+- Retries only on timeout, `429`, and `5xx`; never on `400/401/403/404`.
+- At most `MAX_ATTEMPTS` (3) attempts per model, exponential backoff with full
+  jitter. A `429` with `Retry-After` waits that long, capped at 30s.
+- When a model's attempts are used up, the request moves to `FALLBACK_MODEL`
+  (only if it differs from the failed model). If that fails too, the caller gets
+  a `502` and the row records `retries` and `fallback_used`.
+- A permanent error (400/401/403/404) is never retried and never falls back —
+  the fallback model would fail identically.
+- Token bucket with `RATE_LIMIT_RPM` (default 30): requests wait for a slot
+  instead of failing.
+- Cache key is `sha256(model, messages, max_tokens)` with a TTL
+  (`CACHE_TTL_S`, default 1h). `CACHE_ENABLED` toggles it globally;
+  `X-Bypass-Cache: 1` skips both read and write for one request. A cache hit is
+  logged with `cache_hit = true` and `simulated_cost_usd = 0.0`.
 
 ## Tests and lint
 
