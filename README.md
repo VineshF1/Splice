@@ -7,23 +7,37 @@ routing with a 30-task agent exam.
 **Cost is simulated** (`simulated_cost_usd`); NVIDIA's free tier bills $0. Prices
 are in `app/config.py`.
 
-## Why it exists
+## The idea in one example
 
-Calling a model provider directly forces a bad choice: send everything to the
-strong model and overpay, or send everything to the cheap model and lose quality.
-You also inherit the provider's failures, keep no record of what a request cost,
-and have no way to prove a cheaper model would have been good enough.
+Imagine a homework/helpdesk chatbot. It has to answer easy factual questions and
+hard coding questions without paying strong-model prices for everything.
 
-## How it works
+- **Easy question — "What is the capital of France?"** The router sees a short,
+  plain question, so it picks the cheap model. The gateway checks the cache, waits
+  for a free slot in a 30-requests-per-minute line, calls NVIDIA, gets 29 input and
+  34 output tokens, works out `$0.0000262` simulated cost, and writes one log row.
+- **Hard question — "Debug this Python function, step by step"** Code and
+  "step by step" send it to the strong model. `prove`, `analyze`, `compare` and
+  `debug` do the same.
+- **NVIDIA has a bad moment** A timeout or 503 is retried up to three times; a
+  `Retry-After` header is obeyed; then a backup model is tried. If that fails too,
+  the caller gets a clear 502 — and still exactly one log row.
+- **Same question again** The cache recognises it, skips the provider, costs `0`,
+  and marks `cache_hit: true`. `X-Bypass-Cache: 1` forces a fresh call.
+- **How do we know the router was right?** The agent is a student taking a
+  30-question test with a calculator and a fact sheet. It calls the *same gateway*
+  every step, so the test measures the router. Every answer is graded on three
+  things — correct answer, right tools, finished in time — and all three must pass.
 
-Your app calls one endpoint, `POST /v1/chat`. The gateway picks a policy, asks a
-simple router which model fits the prompt, checks the cache, waits for a free slot
-in a 30-requests-per-minute bucket, then calls NVIDIA. Only timeout, 429 and 5xx
-are retried — a 400 will fail the same way every time, so retrying it just burns
-quota. If all attempts fail, the gateway tries a fallback model and finally returns
-a clear 502. Every request writes exactly one row, including failures, so the stats
-never hide anything. An agent solves 30 tasks by calling this same endpoint, and
-three scorers judge each run: right answer, right tools, within the step budget.
+The awkward words are simple ideas: **token bucket** = a waiting line,
+**fallback** = a backup model, **simulated cost** = price tags for comparison,
+**eval** = the student's exam.
+
+**Interview version:** "It's a smart switchboard for an AI chatbot. Simple
+questions go to a cheap model, hard ones to a strong model, failures are retried
+and redirected, repeated questions are cached, every call is logged with a
+simulated price, and a 30-task agent exam proves the switchboard isn't sacrificing
+quality for cost."
 
 ## What went wrong, and what fixed it
 
