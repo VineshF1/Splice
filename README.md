@@ -7,6 +7,42 @@ routing with a 30-task agent exam.
 **Cost is simulated** (`simulated_cost_usd`); NVIDIA's free tier bills $0. Prices
 are in `app/config.py`.
 
+## Why it exists
+
+Calling a model provider directly forces a bad choice: send everything to the
+strong model and overpay, or send everything to the cheap model and lose quality.
+You also inherit the provider's failures, keep no record of what a request cost,
+and have no way to prove a cheaper model would have been good enough.
+
+## How it works
+
+Your app calls one endpoint, `POST /v1/chat`. The gateway picks a policy, asks a
+simple router which model fits the prompt, checks the cache, waits for a free slot
+in a 30-requests-per-minute bucket, then calls NVIDIA. Only timeout, 429 and 5xx
+are retried — a 400 will fail the same way every time, so retrying it just burns
+quota. If all attempts fail, the gateway tries a fallback model and finally returns
+a clear 502. Every request writes exactly one row, including failures, so the stats
+never hide anything. An agent solves 30 tasks by calling this same endpoint, and
+three scorers judge each run: right answer, right tools, within the step budget.
+
+## What went wrong, and what fixed it
+
+- **Provider failures killed requests.** Retry classification, jittered backoff,
+  `Retry-After`, a fallback model, and a client-side rate limiter.
+- **Cost accounting silently broke.** The provider echoes an internal model alias,
+  so pricing that echo made every strong call look free. Cost now keys on the model
+  we actually routed to.
+- **A crash could re-spend credits on an exam.** Each raw trace is saved to disk
+  before scoring, and `--resume` continues without repeating requests.
+- **The strong model scored lower than the cheap one.** The exam showed why: eight
+  failures were correct answers given from memory without calling the required
+  tool, and two put two tool calls in one message. That is a known limit, not a
+  bug we hid — the exam measures tool discipline, and the README says so.
+- **The cheap model loops on facts it cannot find and does arithmetic in its head.**
+  Also a known limit; the same scorer catches it, and the step budget stops the loop.
+- **Keyword routing is a shortcut.** It can send a short but hard prompt to the
+  cheap model. Replacing it with a classifier is the obvious next step.
+
 ## Setup and run
 
 Python 3.11.
