@@ -66,8 +66,8 @@ async def test_successful_call_is_logged(make_harness) -> None:
         assert row.status == "success"
         assert row.request_id == body["request_id"]
         assert row.model == "cheap-test"
-        assert row.route_reason == "default_cheap"
-        assert row.policy_tag == "none"
+        assert row.route_reason == "policy:always_cheap"
+        assert row.policy_tag == "always_cheap"
         assert (row.prompt_tokens, row.completion_tokens) == (10, 5)
         assert row.token_source == "provider"
         assert row.error_type is None

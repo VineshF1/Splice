@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 GATEWAY_ROOT: Final = Path(__file__).resolve().parent.parent
+
+Policy = Literal["always_cheap", "always_strong", "router"]
+POLICIES: Final[tuple[str, ...]] = ("always_cheap", "always_strong", "router")
 
 
 class ModelPrice(BaseModel):
@@ -52,6 +55,39 @@ class Settings(BaseModel):
     cache_enabled: bool = True
     cache_ttl_s: float = Field(default=3600.0, ge=0)
 
+    # Routing (Phase 3). "router" becomes the default once route() is implemented.
+    default_policy: Policy = "always_cheap"
+
+
+# Router thresholds and keyword lists (Phase 3). route() itself is written by the
+# project owner; these live here so every rule's numbers are in one place.
+ROUTER_PROMPT_TOKEN_THRESHOLD: Final[int] = 400
+ROUTER_TOOL_RESULT_THRESHOLD: Final[int] = 2
+
+# Deliberately narrow: prose words like "from" or "return" must not count as code.
+ROUTER_CODE_KEYWORDS: Final[tuple[str, ...]] = (
+    "```",
+    "def ",
+    "class ",
+    "import ",
+    "function ",
+    "public static",
+    "SELECT ",
+    "INSERT INTO ",
+    "#include",
+    "=>",
+    "console.log",
+    "printf(",
+)
+
+ROUTER_REASONING_KEYWORDS: Final[tuple[str, ...]] = (
+    "prove",
+    "analyze",
+    "step by step",
+    "debug",
+    "compare",
+)
+
 
 # Fill the numbers yourself. Replace each placeholder key with the exact model
 # id printed by `python list_models.py`, then set the two USD-per-1M-token
@@ -81,6 +117,7 @@ _ENV_KEYS: Final[dict[str, str]] = {
     "retry_after_cap_s": "RETRY_AFTER_CAP_S",
     "cache_enabled": "CACHE_ENABLED",
     "cache_ttl_s": "CACHE_TTL_S",
+    "default_policy": "DEFAULT_POLICY",
 }
 
 

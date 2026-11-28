@@ -16,7 +16,7 @@ Provider: NVIDIA Build (OpenAI-compatible chat completions, `stream=false`).
 | --- | --- | --- |
 | 1 | Gateway: `/v1/chat`, `/v1/stats`, `/health`, request logging | done |
 | 2 | Reliability: retry/backoff, fallback, rate limiter, cache | done |
-| 3 | Router: policies and `route()` rules | not started |
+| 3 | Router: policies and `route()` rules | done (route() body is yours) |
 | 4 | Agent + evals | not started |
 | 5 | Prove and ship: exam runs, report, Docker, CI, AWS notes | not started |
 
@@ -85,6 +85,22 @@ which return `502` with `{"detail": {"request_id", "error_type", "message"}}`.
   (`CACHE_TTL_S`, default 1h). `CACHE_ENABLED` toggles it globally;
   `X-Bypass-Cache: 1` skips both read and write for one request. A cache hit is
   logged with `cache_hit = true` and `simulated_cost_usd = 0.0`.
+
+## Routing (Phase 3)
+
+- Policies: `always_cheap`, `always_strong`, `router`. Chosen by `DEFAULT_POLICY`
+  or per request with `X-Policy: <policy>`.
+- `router.py` exposes one function, `route(messages, settings=None) ->
+  (model_name, reason)`. The rules, thresholds, and exact `reason` strings are
+  specified in its docstring; the keyword lists and thresholds live in
+  `config.py`.
+- **The body of `route()` is intentionally unimplemented** — `tests/test_router.py`
+  is the contract, currently marked `xfail(strict=True)`. When you implement
+  `route()`, those tests start passing, strict xfail turns that into a failure,
+  and you delete the markers. Then set `DEFAULT_POLICY=router`.
+- Every row logs the resolved `policy_tag` and the exact `route_reason`
+  (`client_override`, `policy:always_cheap`, `policy:always_strong`, or one of
+  the `rule:*` strings).
 
 ## Tests and lint
 

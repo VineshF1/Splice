@@ -14,19 +14,19 @@ from sqlalchemy import case, func, select
 
 from . import cost
 from .cache import InMemoryCache, ResponseCache, make_cache_key
-from .config import Settings, load_settings
+from .config import POLICIES, Settings, load_settings
 from .db import Database
 from .models import RequestLog
 from .providers import Completion, NvidiaProviderClient, ProviderClient, ProviderError
 from .reliability import ProviderExhausted, ReliableProvider, Sleeper, TokenBucket
+from .router import route
 
 STATUS_SUCCESS = "success"
 STATUS_ERROR = "error"
 
-# Phase 3 replaces these with always_cheap / always_strong / router.
-POLICY_TAG_NONE = "none"
 ROUTE_CLIENT_OVERRIDE = "client_override"
-ROUTE_DEFAULT_CHEAP = "default_cheap"
+ROUTE_POLICY_CHEAP = "policy:always_cheap"
+ROUTE_POLICY_STRONG = "policy:always_strong"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -80,12 +80,23 @@ def _is_truthy(value: str | None) -> bool:
     return value is not None and value.strip().lower() in _TRUTHY
 
 
+def _resolve_policy(header_value: str | None, settings: Settings) -> str:
+    """X-Policy wins over the configured default. Unknown policies raise ValueError."""
+    if header_value is None or not header_value.strip():
+        return settings.default_policy
+    policy = header_value.strip().lower()
+    if policy not in POLICIES:
+        raise ValueError(f"unknown policy {policy!r}; expected one of {', '.join(POLICIES)}")
+    return policy
+
+
 def _new_log(
     *,
     request_id: str,
     model: str,
     route_reason: str,
     latency_ms: float,
+    policy_tag: str,
 ) -> RequestLog:
     return RequestLog(
         timestamp=datetime.now(UTC),
@@ -102,7 +113,7 @@ def _new_log(
         cache_hit=False,
         retries=0,
         fallback_used=False,
-        policy_tag=POLICY_TAG_NONE,
+        policy_tag=policy_tag,
         request_count=1,
     )
 
@@ -155,21 +166,73 @@ def create_app(
     @app.post("/v1/chat", response_model=ChatResponse)
     async def chat(
         request: ChatRequest,
+        x_policy: str | None = Header(default=None, alias="X-Policy"),
         x_bypass_cache: str | None = Header(default=None, alias="X-Bypass-Cache"),
     ) -> ChatResponse:
         request_id = uuid.uuid4().hex
         started = time.perf_counter()
 
-        model = request.model or active_settings.cheap_model
-        route_reason = ROUTE_CLIENT_OVERRIDE if request.model else ROUTE_DEFAULT_CHEAP
+        try:
+            policy = _resolve_policy(x_policy, active_settings)
+        except ValueError as exc:
+            latency_ms = (time.perf_counter() - started) * 1000
+            log = _new_log(
+                request_id=request_id,
+                model="",
+                route_reason="invalid_policy",
+                latency_ms=round(latency_ms, 3),
+                policy_tag=(x_policy or "").strip().lower(),
+            )
+            log.error_type = "invalid_policy"
+            await _write_log(database, log)
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "request_id": request_id,
+                    "error_type": "invalid_policy",
+                    "message": str(exc),
+                },
+            ) from exc
+
+        messages = [message.model_dump() for message in request.messages]
+
+        if request.model:
+            model, route_reason = request.model, ROUTE_CLIENT_OVERRIDE
+        elif policy == "always_cheap":
+            model, route_reason = active_settings.cheap_model, ROUTE_POLICY_CHEAP
+        elif policy == "always_strong":
+            model, route_reason = active_settings.strong_model, ROUTE_POLICY_STRONG
+        else:
+            try:
+                model, route_reason = route(messages, active_settings)
+            except NotImplementedError as exc:
+                latency_ms = (time.perf_counter() - started) * 1000
+                log = _new_log(
+                    request_id=request_id,
+                    model="",
+                    route_reason="router_not_implemented",
+                    latency_ms=round(latency_ms, 3),
+                    policy_tag=policy,
+                )
+                log.error_type = "not_implemented"
+                await _write_log(database, log)
+                raise HTTPException(
+                    status_code=501,
+                    detail={
+                        "request_id": request_id,
+                        "error_type": "not_implemented",
+                        "message": "router.route() is not implemented yet.",
+                    },
+                ) from exc
 
         if not model:
             latency_ms = (time.perf_counter() - started) * 1000
             log = _new_log(
                 request_id=request_id,
                 model="",
-                route_reason="no_model_configured",
+                route_reason=f"{route_reason}:no_model_configured",
                 latency_ms=round(latency_ms, 3),
+                policy_tag=policy,
             )
             log.error_type = "config_error"
             await _write_log(database, log)
@@ -178,11 +241,11 @@ def create_app(
                 detail={
                     "request_id": request_id,
                     "error_type": "config_error",
-                    "message": "No model configured: set CHEAP_MODEL in .env or pass `model`.",
+                    "message": "No model configured: set CHEAP_MODEL/STRONG_MODEL in .env "
+                    "or pass `model`.",
                 },
             )
 
-        messages = [message.model_dump() for message in request.messages]
         prompt_text = _prompt_text(request.messages)
         cache_key = make_cache_key(model, messages, request.max_tokens)
         use_cache = active_settings.cache_enabled and not _is_truthy(x_bypass_cache)
@@ -202,6 +265,7 @@ def create_app(
                     model=cached.model,
                     route_reason=route_reason,
                     latency_ms=round(latency_ms, 3),
+                    policy_tag=policy,
                 )
                 log.prompt_tokens = prompt_tokens
                 log.completion_tokens = completion_tokens
@@ -234,6 +298,7 @@ def create_app(
                 model=model,
                 route_reason=route_reason,
                 latency_ms=round(latency_ms, 3),
+                policy_tag=policy,
             )
             log.error_type = exc.error_type
             log.retries = exc.retries
@@ -256,6 +321,7 @@ def create_app(
                 model=model,
                 route_reason=route_reason,
                 latency_ms=round(latency_ms, 3),
+                policy_tag=policy,
             )
             log.error_type = exc.error_type
             await _write_log(database, log)
@@ -274,6 +340,7 @@ def create_app(
                 model=model,
                 route_reason=route_reason,
                 latency_ms=round(latency_ms, 3),
+                policy_tag=policy,
             )
             log.error_type = "internal_error"
             await _write_log(database, log)
@@ -306,6 +373,7 @@ def create_app(
             model=completion.model,
             route_reason=route_reason,
             latency_ms=round(latency_ms, 3),
+            policy_tag=policy,
         )
         log.prompt_tokens = prompt_tokens
         log.completion_tokens = completion_tokens
