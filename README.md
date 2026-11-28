@@ -92,29 +92,18 @@ python -m uvicorn app.main:app --port 8000
 
 ```mermaid
 flowchart TB
-    app[Client app] -->|POST /v1/chat| gateway
-
-    subgraph gateway[Gateway]
-        direction TB
-        pol[policy: X-Policy or DEFAULT_POLICY]:::choice --> rt[router.route]:::choice
-        rt --> cache[(cache: key = hash of model + messages + max_tokens)]:::store
-        cache -->|miss| rel[retry / backoff / fallback / token bucket]:::core
-        rel -->|attempt| prov[ProviderClient]:::core
-        prov --> log[(request_logs)]:::store
-    end
-
-    prov -->|chat completions| nvidia[NVIDIA Build]:::outside
-    log --> stats[GET /v1/stats]:::outside
-
-    agent[Agent: max 6 steps]:::agent -->|POST /v1/chat| gateway
-    agent --> tools[calculator / lookup]:::agent
-    exam[run_exam.py]:::agent --> agent
-    exam --> raw[(raw traces on disk)]:::store
-    raw --> report[report.py: table + PNG]:::agent
+    app[Client app] -->|POST /v1/chat| gw[Gateway]
+    gw --> route[Router: cheap or strong]:::choice
+    route --> rel[Retry + fallback]:::core
+    rel --> prov[ProviderClient]:::core
+    prov --> nvidia[NVIDIA Build]:::outside
+    gw --> cache[(Cache)]:::store
+    gw --> log[(request_logs)]:::store
+    exam[Agent exam: 30 tasks]:::agent --> gw
 
     classDef choice fill:#fff3cd,stroke:#b8860b,color:#4a3b00
-    classDef store fill:#d1ecf1,stroke:#0c5460,color:#0c5460
     classDef core fill:#d4edda,stroke:#155724,color:#155724
+    classDef store fill:#d1ecf1,stroke:#0c5460,color:#0c5460
     classDef outside fill:#f8d7da,stroke:#721c24,color:#721c24
     classDef agent fill:#e2d9f3,stroke:#4b2c83,color:#4b2c83
 ```
