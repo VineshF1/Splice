@@ -49,7 +49,9 @@ def route(
        "approve" must not match "prove" and "improve" must not either.
     4. The conversation already has at least
        ``config.ROUTER_TOOL_RESULT_THRESHOLD`` tool results -> strong, reason
-       ``"rule:tool_results"``.
+       ``"rule:tool_results"``. A tool result is a message whose role is "tool",
+       or whose content starts with ``config.TOOL_RESULT_PREFIX`` (the agent uses
+       the prefix form so providers accept it).
     5. Otherwise -> cheap, reason ``"rule:default_cheap"``.
 
     Notes

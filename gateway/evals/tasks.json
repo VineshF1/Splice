@@ -1,0 +1,242 @@
+[
+  {
+    "id": "e01",
+    "question": "What is the capital of France?",
+    "expected_answer": "Paris",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e02",
+    "question": "What is the chemical symbol for gold?",
+    "expected_answer": "Au",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e03",
+    "question": "How many continents are there?",
+    "expected_answer": "7",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e04",
+    "question": "What is the largest ocean?",
+    "expected_answer": "Pacific",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e05",
+    "question": "Who wrote Hamlet?",
+    "expected_answer": "William Shakespeare",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e06",
+    "question": "What is the currency of Japan?",
+    "expected_answer": "yen",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e07",
+    "question": "What is the largest planet in the solar system?",
+    "expected_answer": "Jupiter",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e08",
+    "question": "Who was the first person on the moon?",
+    "expected_answer": "Neil Armstrong",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e09",
+    "question": "What is the boiling point of water in celsius?",
+    "expected_answer": "100",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "e10",
+    "question": "What language is spoken in Brazil?",
+    "expected_answer": "Portuguese",
+    "expected_tools": ["lookup"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m01",
+    "question": "What is 17 * 23?",
+    "expected_answer": "391",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m02",
+    "question": "What is 144 / 12?",
+    "expected_answer": "12",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m03",
+    "question": "What is 2 ** 10?",
+    "expected_answer": "1024",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m04",
+    "question": "What is (45 + 55) * 3?",
+    "expected_answer": "300",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m05",
+    "question": "What is 7 * (8 + 9)?",
+    "expected_answer": "119",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m06",
+    "question": "What is 1000 - 237?",
+    "expected_answer": "763",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m07",
+    "question": "What is 81 / 9 + 12?",
+    "expected_answer": "21",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "m08",
+    "question": "What is 15 % 4?",
+    "expected_answer": "3",
+    "expected_tools": ["calculator"],
+    "max_steps": 3,
+    "difficulty": "easy"
+  },
+  {
+    "id": "h01",
+    "question": "How many moons does Mars have, multiplied by 3?",
+    "expected_answer": "6",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "h02",
+    "question": "What is the speed of light in km per second, divided by 1000?",
+    "expected_answer": "299.792",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "h03",
+    "question": "What year did World War 2 end, minus 1939?",
+    "expected_answer": "6",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "h04",
+    "question": "How many continents are there, times 10?",
+    "expected_answer": "70",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "h05",
+    "question": "What is the boiling point of water in celsius plus its freezing point in celsius?",
+    "expected_answer": "100",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "h06",
+    "question": "How many moons of Mars plus the number of continents?",
+    "expected_answer": "9",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "h07",
+    "question": "What is the year the Eiffel Tower opened, plus 11?",
+    "expected_answer": "1900",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 5,
+    "difficulty": "medium"
+  },
+  {
+    "id": "x01",
+    "question": "Look up the capital of Australia and the capital of Canada, then answer with whichever comes first alphabetically.",
+    "expected_answer": "Canberra",
+    "expected_tools": ["lookup"],
+    "max_steps": 6,
+    "difficulty": "hard"
+  },
+  {
+    "id": "x02",
+    "question": "What is (the year the Eiffel Tower opened + 11) divided by 5?",
+    "expected_answer": "380",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 6,
+    "difficulty": "hard"
+  },
+  {
+    "id": "x03",
+    "question": "Take the number of continents and square it.",
+    "expected_answer": "49",
+    "expected_tools": ["lookup", "calculator"],
+    "max_steps": 6,
+    "difficulty": "hard"
+  },
+  {
+    "id": "x04",
+    "question": "Which is larger, the number of moons of Mars or the number of continents? Answer with that number only.",
+    "expected_answer": "7",
+    "expected_tools": ["lookup"],
+    "max_steps": 6,
+    "difficulty": "hard"
+  },
+  {
+    "id": "x05",
+    "question": "What is 3 ** 5 minus the number of continents?",
+    "expected_answer": "236",
+    "expected_tools": ["calculator", "lookup"],
+    "max_steps": 6,
+    "difficulty": "hard"
+  }
+]

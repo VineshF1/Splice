@@ -88,6 +88,10 @@ ROUTER_REASONING_KEYWORDS: Final[tuple[str, ...]] = (
     "compare",
 )
 
+# The agent marks tool results with this prefix and keeps role="user", because
+# OpenAI-compatible providers reject role="tool" messages without a tool_call_id.
+TOOL_RESULT_PREFIX: Final = "TOOL RESULT"
+
 
 # Fill the numbers yourself. Replace each placeholder key with the exact model
 # id printed by `python list_models.py`, then set the two USD-per-1M-token
