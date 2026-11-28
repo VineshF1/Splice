@@ -48,6 +48,8 @@ def settings(tmp_path) -> Settings:
         # Tests opt into the cache explicitly and never wait on real backoff.
         cache_enabled=False,
         retry_base_delay_s=0.0,
+        # Router tests set the policy they exercise; everything else is cheap.
+        default_policy="always_cheap",
     )
 
 

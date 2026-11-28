@@ -14,10 +14,6 @@ import pytest
 from agent.agent import AgentRun, ToolCall
 from evals.scorers import score_answer, score_steps, score_task, score_tools
 
-pytestmark = pytest.mark.xfail(
-    strict=True, reason="scorers are stubs: implement them, then remove this marker"
-)
-
 TASK: dict[str, Any] = {
     "id": "t01",
     "question": "How many moons does Mars have, multiplied by 3?",

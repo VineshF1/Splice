@@ -7,9 +7,44 @@ the tests rely on.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
-from .config import Settings, load_settings
+from .config import (
+    ROUTER_CODE_KEYWORDS,
+    ROUTER_PROMPT_TOKEN_THRESHOLD,
+    ROUTER_REASONING_KEYWORDS,
+    ROUTER_TOOL_RESULT_THRESHOLD,
+    TOOL_RESULT_PREFIX,
+    Settings,
+    load_settings,
+)
+from .cost import estimate_tokens
+
+
+def _text_of(messages: Sequence[dict[str, str]]) -> str:
+    return "\n".join(str(message.get("content") or "") for message in messages)
+
+
+def _has_code(text: str) -> bool:
+    lowered = text.lower()
+    return any(keyword.lower() in lowered for keyword in ROUTER_CODE_KEYWORDS)
+
+
+def _has_reasoning_keyword(text: str) -> bool:
+    return any(
+        re.search(rf"\b{re.escape(keyword)}\b", text, re.IGNORECASE)
+        for keyword in ROUTER_REASONING_KEYWORDS
+    )
+
+
+def _tool_result_count(messages: Sequence[dict[str, str]]) -> int:
+    return sum(
+        1
+        for message in messages
+        if message.get("role") == "tool"
+        or str(message.get("content") or "").lstrip().startswith(TOOL_RESULT_PREFIX)
+    )
 
 
 def route(
@@ -62,4 +97,19 @@ def route(
     """
     if settings is None:
         settings = load_settings()
-    raise NotImplementedError("route() is yours to implement; the docstring is the spec")
+
+    text = _text_of(messages)
+
+    if _has_code(text):
+        return settings.strong_model, "rule:code"
+
+    if estimate_tokens(text) > ROUTER_PROMPT_TOKEN_THRESHOLD:
+        return settings.strong_model, "rule:long_prompt"
+
+    if _has_reasoning_keyword(text):
+        return settings.strong_model, "rule:reasoning_keyword"
+
+    if _tool_result_count(messages) >= ROUTER_TOOL_RESULT_THRESHOLD:
+        return settings.strong_model, "rule:tool_results"
+
+    return settings.cheap_model, "rule:default_cheap"

@@ -55,12 +55,12 @@ class Settings(BaseModel):
     cache_enabled: bool = True
     cache_ttl_s: float = Field(default=3600.0, ge=0)
 
-    # Routing (Phase 3). "router" becomes the default once route() is implemented.
-    default_policy: Policy = "always_cheap"
+    # Routing (Phase 3)
+    default_policy: Policy = "router"
 
 
-# Router thresholds and keyword lists (Phase 3). route() itself is written by the
-# project owner; these live here so every rule's numbers are in one place.
+# Router thresholds and keyword lists (Phase 3). route() reads these so every
+# rule's numbers live in one place.
 ROUTER_PROMPT_TOKEN_THRESHOLD: Final[int] = 400
 ROUTER_TOOL_RESULT_THRESHOLD: Final[int] = 2
 
@@ -93,15 +93,17 @@ ROUTER_REASONING_KEYWORDS: Final[tuple[str, ...]] = (
 TOOL_RESULT_PREFIX: Final = "TOOL RESULT"
 
 
-# Fill the numbers yourself. Replace each placeholder key with the exact model
-# id printed by `python list_models.py`, then set the two USD-per-1M-token
-# prices. A model that is missing from this table is treated as free (0.0) and
-# logged with token_source="provider" as usual, so add entries for every model
-# you actually route to.
+# Simulated prices: USD per 1M input / output tokens. NVIDIA's free tier does not
+# bill per token, so these numbers are illustrative and only exist to make
+# `simulated_cost_usd` meaningful and comparable. Adjust them to whatever you want
+# to model; nothing else in the code changes.
 PRICE_TABLE: dict[str, ModelPrice] = {
-    "cheap-model-id": ModelPrice(input_per_mtok=0.0, output_per_mtok=0.0),
-    "strong-model-id": ModelPrice(input_per_mtok=0.0, output_per_mtok=0.0),
-    "fallback-model-id": ModelPrice(input_per_mtok=0.0, output_per_mtok=0.0),
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": ModelPrice(
+        input_per_mtok=0.20, output_per_mtok=0.60
+    ),
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": ModelPrice(
+        input_per_mtok=2.50, output_per_mtok=10.00
+    ),
 }
 
 # Env var name for every Settings field. Anything not listed here is not

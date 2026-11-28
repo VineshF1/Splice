@@ -99,6 +99,27 @@ async def test_model_missing_from_price_table_costs_zero(make_harness) -> None:
         assert response.json()["simulated_cost_usd"] == 0.0
 
 
+async def test_provider_model_echo_does_not_change_pricing(make_harness, monkeypatch) -> None:
+    """Providers sometimes answer with an internal alias; price the routed model."""
+    monkeypatch.setitem(
+        config.PRICE_TABLE,
+        "cheap-test",
+        config.ModelPrice(input_per_mtok=10.0, output_per_mtok=20.0),
+    )
+    echoed = Completion(
+        text="hi", model="private/nvidia/some-alias", prompt_tokens=1_000, completion_tokens=500
+    )
+    async with make_harness([echoed]) as harness:
+        response = await harness.client.post("/v1/chat", json=CHAT_BODY)
+        rows = await harness.logs()
+
+    body = response.json()
+    assert body["model_used"] == "cheap-test"
+    assert body["simulated_cost_usd"] == pytest.approx(0.02)
+    assert rows[0].model == "cheap-test"
+    assert rows[0].simulated_cost_usd == pytest.approx(0.02)
+
+
 async def test_usage_missing_falls_back_to_estimate(make_harness) -> None:
     async with make_harness([_ok(text="abcdefgh", prompt=None, completion=None)]) as harness:
         response = await harness.client.post(

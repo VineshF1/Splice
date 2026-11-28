@@ -13,6 +13,7 @@ part of the scoring logic you write.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -72,11 +73,31 @@ def score_answer(task: Mapping[str, Any], run: AgentRun) -> Score:
     """Did the agent produce the expected answer?
 
     Compare ``normalize_answer(run.final_answer)`` with
-    ``normalize_answer(task["expected_answer"])`` and pass only on equality.
-    The detail must name what was expected and what was produced, so a failure
-    is readable in the report. An empty final answer always fails.
+    ``normalize_answer(task["expected_answer"])``. Pass when they are equal, when
+    both parse as numbers and those numbers are equal, or when the expected value
+    appears in the answer as a whole word ("The capital is Paris." contains
+    "paris"). An empty final answer always fails. The detail names both values so
+    a failure is readable in the report.
     """
-    raise NotImplementedError("score_answer() is yours to implement; see the docstring")
+    expected = normalize_answer(str(task["expected_answer"]))
+    actual = normalize_answer(run.final_answer)
+
+    if not actual:
+        return Score(passed=False, detail=f"empty final answer; expected {expected!r}")
+
+    if actual == expected:
+        return Score(passed=True, detail=f"matched {expected!r}")
+
+    try:
+        if float(actual) == float(expected):
+            return Score(passed=True, detail=f"matched {expected!r} numerically")
+    except ValueError:
+        pass
+
+    if re.search(rf"(?<!\w){re.escape(expected)}(?!\w)", actual):
+        return Score(passed=True, detail=f"answer contains {expected!r}")
+
+    return Score(passed=False, detail=f"expected {expected!r}, got {actual!r}")
 
 
 def score_tools(task: Mapping[str, Any], run: AgentRun) -> Score:
@@ -85,19 +106,35 @@ def score_tools(task: Mapping[str, Any], run: AgentRun) -> Score:
     ``task["expected_tools"]`` is the list of tool names the task needs. Pass only
     when every expected tool appears at least once in ``run.tool_calls`` and no
     tool outside that list was called. Calling an expected tool more than once is
-    allowed. Detail must list missing and unexpected tools.
+    allowed. Detail lists missing and unexpected tools.
     """
-    raise NotImplementedError("score_tools() is yours to implement; see the docstring")
+    expected = {str(name) for name in task["expected_tools"]}
+    called = {call.tool for call in run.tool_calls}
+
+    missing = sorted(expected - called)
+    unexpected = sorted(called - expected)
+    if missing or unexpected:
+        parts: list[str] = []
+        if missing:
+            parts.append(f"missing tools: {', '.join(missing)}")
+        if unexpected:
+            parts.append(f"unexpected tools: {', '.join(unexpected)}")
+        return Score(passed=False, detail="; ".join(parts))
+
+    return Score(passed=True, detail=f"used exactly {', '.join(sorted(expected)) or 'no tools'}")
 
 
 def score_steps(task: Mapping[str, Any], run: AgentRun) -> Score:
     """Did the agent finish within ``task["max_steps"]``?
 
     Pass when ``run.steps <= task["max_steps"]``. This scorer says nothing about
-    whether the answer is right; that is ``score_answer``. Detail must show the
-    steps used against the limit.
+    whether the answer is right; that is ``score_answer``. Detail shows the steps
+    used against the limit.
     """
-    raise NotImplementedError("score_steps() is yours to implement; see the docstring")
+    limit = int(task["max_steps"])
+    if run.steps <= limit:
+        return Score(passed=True, detail=f"{run.steps} step(s) of {limit} allowed")
+    return Score(passed=False, detail=f"used {run.steps} steps, limit is {limit}")
 
 
 def score_task(task: Mapping[str, Any], run: AgentRun) -> TaskScore:

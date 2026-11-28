@@ -268,7 +268,7 @@ def create_app(
                 )
                 log = _new_log(
                     request_id=request_id,
-                    model=cached.model,
+                    model=model,
                     route_reason=route_reason,
                     latency_ms=round(latency_ms, 3),
                     policy_tag=policy,
@@ -283,7 +283,7 @@ def create_app(
                 return ChatResponse(
                     answer=cached.text,
                     request_id=request_id,
-                    model_used=cached.model,
+                    model_used=model,
                     prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens,
                     latency_ms=round(latency_ms, 3),
@@ -360,6 +360,7 @@ def create_app(
             ) from exc
 
         completion: Completion = result.completion
+        used_model = result.model_used
         latency_ms = (time.perf_counter() - started) * 1000
         prompt_tokens, completion_tokens, token_source = cost.resolve_usage(
             completion.prompt_tokens,
@@ -368,7 +369,7 @@ def create_app(
             completion.text,
         )
         simulated_cost = cost.simulated_cost_usd(
-            prompt_tokens, completion_tokens, cost.price_for(completion.model)
+            prompt_tokens, completion_tokens, cost.price_for(used_model)
         )
 
         if use_cache:
@@ -376,7 +377,7 @@ def create_app(
 
         log = _new_log(
             request_id=request_id,
-            model=completion.model,
+            model=used_model,
             route_reason=route_reason,
             latency_ms=round(latency_ms, 3),
             policy_tag=policy,
@@ -393,7 +394,7 @@ def create_app(
         return ChatResponse(
             answer=completion.text,
             request_id=request_id,
-            model_used=completion.model,
+            model_used=used_model,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             latency_ms=round(latency_ms, 3),

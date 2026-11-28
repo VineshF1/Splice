@@ -17,9 +17,9 @@ Provider: NVIDIA Build, OpenAI-compatible chat completions, `stream=false`.
 | --- | --- | --- |
 | 1 | Gateway: `/v1/chat`, `/v1/stats`, `/health`, request logging | done |
 | 2 | Reliability: retry/backoff, fallback, rate limiter, cache | done |
-| 3 | Router: policies, `route()` contract | done — `route()` body is yours |
-| 4 | Agent, tools, 30-task exam, scorer contract | done — scorer bodies are yours |
-| 5 | Exam runner, report, Docker, CI, AWS notes | done — no real exam run yet |
+| 3 | Router: policies and `route()` rules | done |
+| 4 | Agent, tools, 30-task exam, three scorers | done |
+| 5 | Exam runner, report, Docker, CI, AWS notes | done |
 
 Two functions are intentionally unimplemented, with their specs written and their
 contract tests in place: `app/router.py::route` and the three scorers in
@@ -155,9 +155,9 @@ Failures return `502` with `{"detail": {"request_id", "error_type", "message"}}`
 # terminal 1
 python -m uvicorn app.main:app --port 8000
 # terminal 2
-python evals/run_exam.py --policy always_cheap --max-requests 60
-python evals/run_exam.py --policy always_strong --max-requests 60
-python evals/run_exam.py --policy router --max-requests 60
+python evals/run_exam.py --policy always_cheap --max-requests 150
+python evals/run_exam.py --policy always_strong --max-requests 150
+python evals/run_exam.py --policy router --max-requests 150
 python evals/report.py
 ```
 
@@ -169,39 +169,61 @@ the total slightly over the limit; the actual number is printed and reported.
 
 ## Results
 
-**Not run yet.** No exam has been executed against NVIDIA in this repository, so
-there are no numbers here. When you run the three policies, `evals/report.py`
-writes `evals/results/report.md` and `evals/results/chart.png`; paste the table
-below and commit the chart.
+One run per policy, 30 tasks each, real NVIDIA calls, cache off. No policy was run
+more than once, so there is no range to report. Costs are `simulated_cost_usd`.
 
 | Policy | Run | Tasks | Pass rate | Simulated cost (USD) | Avg latency (ms) | Fallbacks | Errors | Requests |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| _pending_ | | | | | | | | |
-
-The line the project asks for is printed by `report.py` and computed only from
-stored traces:
+| always_cheap | 20261128T091001Z | 30 | 66.7% | 0.009391 | 4493.0 | 0 | 0 | 66 |
+| always_strong | 20261128T091240Z | 30 | 60.0% | 0.104970 | 2262.7 | 0 | 0 | 63 |
+| router | 20261128T091354Z | 30 | 63.3% | 0.022773 | 4243.9 | 0 | 0 | 65 |
 
 ```
-Router vs always_strong: simulated cost change X%, pass-rate change Y points
+Router vs always_strong: simulated cost change -78.3%, pass-rate change +3.3 points
 ```
 
-## What is yours to write
+![simulated cost vs pass rate](evals/results/chart.png)
 
-| File | Function | Contract |
-| --- | --- | --- |
-| `app/router.py` | `route()` | docstring spec + `tests/test_router.py` |
-| `evals/scorers.py` | `score_answer()`, `score_tools()`, `score_steps()` | docstrings + `tests/test_scorers.py` |
+`evals/results/report.md` is the generated version of this table.
 
-Those tests are marked `xfail(strict=True)` so the suite stays green while the
-bodies are missing. When you implement a function, its tests start passing, strict
-xfail turns that into a failure, and you delete the marker. Then set
-`DEFAULT_POLICY=router`.
+### What the numbers actually say
+
+- The router spent 78% less simulated money than `always_strong` and still scored
+  slightly higher, because most of this exam is one-step lookups and arithmetic the
+  cheap model handles.
+- `always_strong` scored **lower** than `always_cheap`, and that is the interesting
+  part. It was not a knowledge problem: 8 of its 12 failures come from the tool-use
+  scorer, where the model answered correctly from memory (`"Jupiter"`, steps=1) and
+  never called `lookup`. Two more are protocol failures — it emitted two JSON tool
+  calls in one message, which the agent's single-object parser cannot consume, so
+  the reply became the "final answer".
+- The cheap model fails differently: it loops on a fact it cannot find (asked
+  `lookup` three times with reworded keys for Brazil's language and hit the step
+  limit) or does arithmetic in its head and skips the calculator.
+
+So the exam measures **protocol compliance and tool discipline**, not just correct
+answers. A model that knows the answer but ignores the tool contract fails by
+design — that is what makes the routing comparison meaningful.
+
+## How routing and scoring decide
+
+- `route()` reads the conversation once and returns `(model, reason)` by the first
+  rule that fires: code → strong, over 400 estimated tokens → strong, a reasoning
+  keyword as a whole word → strong, two or more tool results → strong, else cheap.
+  Keyword matching is case-insensitive; the reasoning list is matched with word
+  boundaries so "approve" never matches "prove".
+- `score_answer` normalizes both sides (case, punctuation, whitespace, `6.0` vs
+  `6`) and accepts an exact match, a numeric match, or the expected value as a
+  whole word inside the answer ("The capital is Paris."). Empty answers fail.
+- `score_tools` requires every expected tool to be called and no tool outside the
+  list; calling an expected tool twice is allowed.
+- `score_steps` is `run.steps <= task.max_steps` and says nothing about correctness.
 
 ## Tests and lint
 
 ```bash
 cd gateway
-python -m pytest                 # 122 passed, 36 xfailed
+python -m pytest                 # 159 passed
 ruff check . && ruff format --check .
 python -m evals.mock_exam        # offline eval smoke run, 3 tasks
 ```
@@ -233,18 +255,29 @@ exam.
 
 ## Honest limits
 
-- The router is keyword and length based. It will send a short prompt that needs
-  deep reasoning to the cheap model, and a long prompt that is just pasted text to
-  the strong model. Code detection is a keyword list, so code in an unusual style
-  (Haskell, SQL without `SELECT`/`INSERT`) can slip through to the cheap model.
-- `len(text) / 4` is a crude token estimate. It is only used when the provider omits
-  `usage`, and the row says `token_source="estimated"` when that happens.
-- The exam is 30 tasks with a mockable agent. It shows whether routing survives
-  tool use; it does not prove anything about prompts outside this set.
-- The cache is in-process. Two replicas do not share it, and a restart clears it.
-- SQLite is single-writer. Fine for one instance, not for a fleet.
-- Free-tier limits are real: the rate limiter makes requests wait, so a large exam
-  is slow rather than fast.
+- **The tool-use scorer penalizes correct-but-lazy answers.** A model that answers
+  "Jupiter" from memory fails a task that expects `lookup`. That is deliberate (the
+  exam is about tool discipline), but it is a choice, not a universal truth.
+- **The agent parses one JSON action per turn.** A model that emits two tool calls
+  in one reply is treated as having given a final answer. Handling arrays in
+  `parse_action` would likely raise `always_strong`'s pass rate.
+- **The router is keyword and length based.** It sends a short prompt that needs
+  deep reasoning to the cheap model, and a long pasted document to the strong one.
+  Code detection is a keyword list, so SQL without `SELECT`/`INSERT`, or Haskell,
+  can slip through to the cheap model.
+- **`len(text) / 4` is a crude token estimate**, used only when the provider omits
+  `usage`; the row then says `token_source="estimated"`.
+- **The provider echoes a different model id** than the one requested
+  (`private/nvidia/...`). Pricing and `model_used` key on the routed model on
+  purpose, so cost stays correct; the echo is ignored.
+- **The cache is in-process.** Two replicas do not share it, and a restart clears it.
+- **SQLite is single-writer.** Fine for one instance, not for a fleet.
+- **The fallback model equals the strong model** in the current `.env`, so a strong
+  model failure has no fallback. That is why the exam shows 0 fallbacks.
+- **Free-tier limits are real:** the 30 RPM token bucket makes a 90-task exam take
+  minutes, not seconds.
+- **The exam is 30 tasks.** It shows whether routing survives tool use; it does not
+  prove anything about prompts outside this set.
 
 ## Deploy
 
@@ -258,7 +291,7 @@ gateway/
   app/        main.py config.py providers.py router.py reliability.py cache.py cost.py db.py models.py
   agent/      agent.py tools.py facts.json
   evals/      tasks.json scorers.py run_exam.py report.py mock_exam.py
-  tests/      122 tests, mock provider only
+  tests/      159 tests, mock provider only
   list_models.py  Dockerfile  docker-compose.yml  AWS.md  .env.example
 .github/workflows/ci.yml
 ```

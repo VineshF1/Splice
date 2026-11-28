@@ -26,7 +26,8 @@ def test_zero_tokens_cost_zero() -> None:
 
 def test_price_for_reads_the_config_table() -> None:
     assert cost.price_for("cheap-test") is None
-    assert cost.price_for("cheap-model-id") is config.PRICE_TABLE["cheap-model-id"]
+    for model_id, price in config.PRICE_TABLE.items():
+        assert cost.price_for(model_id) is price
 
 
 @pytest.mark.parametrize(

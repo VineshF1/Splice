@@ -16,10 +16,6 @@ from app.config import Settings
 from app.providers import Completion
 from app.router import route
 
-pytestmark = pytest.mark.xfail(
-    strict=True, reason="route() is a stub: implement it, then remove this marker"
-)
-
 SETTINGS = Settings(cheap_model="cheap-test", strong_model="strong-test")
 
 CHEAP = "cheap-test"

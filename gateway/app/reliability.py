@@ -75,11 +75,17 @@ def backoff_delay(
 
 @dataclass(frozen=True, slots=True)
 class CallResult:
-    """A successful call, plus what it took to get it."""
+    """A successful call, plus what it took to get it.
+
+    ``model_used`` is the model id the gateway asked for (primary or fallback),
+    not the provider's echo: providers sometimes answer with an internal alias,
+    and pricing, logging, and the response must key on the routed model.
+    """
 
     completion: Completion
     retries: int
     fallback_used: bool
+    model_used: str
 
 
 class ProviderExhausted(ProviderError):
@@ -165,9 +171,15 @@ class ReliableProvider:
                 completion=completion,
                 retries=failure.attempts - 1 + fallback_attempts - 1,
                 fallback_used=True,
+                model_used=fallback,
             )
 
-        return CallResult(completion=completion, retries=attempts - 1, fallback_used=False)
+        return CallResult(
+            completion=completion,
+            retries=attempts - 1,
+            fallback_used=False,
+            model_used=model,
+        )
 
     async def _attempt_model(
         self,
