@@ -23,3 +23,9 @@ __pycache__/
 # Exam raw traces (regenerate with evals/run_exam.py)
 gateway/evals/runs/
 
+
+# Build artifacts
+*.egg-info/
+build/
+dist/
+
