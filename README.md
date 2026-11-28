@@ -47,7 +47,7 @@ one. If NVIDIA times out, the gateway retries and then falls back. If someone as
 the exact same question twice, the second answer comes from the cache. Every call
 lands in `request_logs` with its simulated cost.
 
-The problems we hit, in plain terms:
+What went wrong, in plain terms:
 
 - **Provider hiccups** — retries, a fallback model, and a rate limiter.
 - **Wrong cost** — NVIDIA replied with an internal alias, so we price the model
