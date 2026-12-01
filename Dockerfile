@@ -10,7 +10,7 @@ COPY pyproject.toml ./
 COPY app ./app
 COPY agent ./agent
 COPY evals ./evals
-COPY list_models.py README.md ./
+COPY README.md ./
 
 RUN pip install .
 

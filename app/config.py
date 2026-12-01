@@ -1,7 +1,7 @@
 """Settings, simulated price table, and thresholds.
 
-Model names are never hardcoded: they come from the environment (or the .env
-file) and are picked from the output of ``list_models.py``.
+Model names come from the environment (or the .env
+file); they are picked from the models available to your NVIDIA key.
 
 The price table holds *simulated* prices in USD per 1M tokens. NVIDIA's free
 tier does not bill per token, so real spend is $0; every cost field in this

@@ -75,7 +75,7 @@ cp .env.example .env
 Fill `.env`:
 
 1. `NVIDIA_API_KEY` ΓÇö your NVIDIA Build key.
-2. Run `python list_models.py` and pick three model ids from the output.
+2. Pick three model ids available to your key.
 3. Put them in `CHEAP_MODEL`, `STRONG_MODEL`, `FALLBACK_MODEL`.
 4. Add the same three ids to `PRICE_TABLE` in `app/config.py` with your simulated
    USD per 1M input/output tokens.
@@ -84,7 +84,7 @@ No model name is hardcoded anywhere in the code.
 
 ```bash
 pip install -e ".[dev]"
-cp .env.example .env       # add your key and the model ids from `python list_models.py`
+cp .env.example .env       # add your key and the three model ids
 python -m uvicorn app.main:app --port 8000
 ```
 
